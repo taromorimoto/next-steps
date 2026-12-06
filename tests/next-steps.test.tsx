@@ -841,3 +841,31 @@ test('with nothing to fork, the last request and answer are read with what was s
   expect((await band.find({ type: 'Text', text: /review subagent/ }))?.text).toBe('◷ The review subagent is still running')
   await band.unmount()
 })
+
+test('where a surface draws the transcript row, the summary shows there and not again in the band', { options: { language: 'fi' } }, async ($, on) => {
+  const clock = mock.clock(on)
+  on('turn.complete', () => ({ text: '' }))
+  // The row stands, but the host has not heard that an app draws it.
+  on('ui.place', (_, e) => ({ value: { isPlaced: false, requestId: `r-${e.id}`, reason: 'no attached app said it draws placed rows' } }))
+  on('model.complete', () => ({ value: { isAnswered: true, text: '{"goal": "Kirjautuminen valmiiksi", "question": null, "steps": [{"step": "Aja testit", "recommended": true}]}', usage: USAGE } }))
+
+  await finishTurn($, { turnId: 'a' })
+  await clock.settle()
+  // Before any surface drew a row, the band still shows the summary.
+  const before = await $.ui.mount({ plugin: 'next-steps', component: 'AbovePrompt', surface: 'desktop', props: BAND_PROPS })
+  expect(await before.find({ type: 'Button', key: 'send' })).toBeDefined()
+  await before.unmount()
+
+  // The desktop draws the row: the summary is there, and the band leaves it alone.
+  const placedRow = await $.ui.mount({ ...row('a'), surface: 'desktop' })
+  expect(await stepRow(placedRow, 0)).toBe('☑ Aja testit ★')
+  const band = await $.ui.mount({ plugin: 'next-steps', component: 'AbovePrompt', surface: 'desktop', props: BAND_PROPS })
+  expect(await band.find({ type: 'Button', key: 'send' })).toBeUndefined()
+  await band.unmount()
+
+  // A surface not seen drawing rows keeps the band.
+  const phone = await $.ui.mount({ plugin: 'next-steps', component: 'AbovePrompt', surface: 'mobile', props: BAND_PROPS })
+  expect(await phone.find({ type: 'Button', key: 'send' })).toBeDefined()
+  await phone.unmount()
+  await placedRow.unmount()
+})

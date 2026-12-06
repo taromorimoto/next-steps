@@ -15,6 +15,8 @@ export type Summary = {
   milestones?: readonly number[]
   /** True when a surface draws its transcript row; false shows it in the band above the prompt instead. */
   isPlaced: boolean
+  /** True when the turn's transcript row stands in the conversation, even where the host has not said that a surface draws it; a surface seen drawing such rows then shows the summary there alone. */
+  rowStands?: boolean
   /** What the steps are generated from (clipped), kept so a reload can finish an interrupted generation. */
   request?: string
   /** The labels' language for this turn, as set or detected from the request. */

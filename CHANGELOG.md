@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17.1 – unreleased
+
+- The summary no longer shows twice in the desktop app. The app now draws the turn's row in the conversation itself, without the engine knowing, so the band above the prompt also showed the same summary. Where a surface is seen drawing that row, the band leaves the summary to it; the surfaces seen are remembered across sessions. A surface not seen drawing rows still gets the band.
+
 ## 0.17.0 – unreleased
 
 - The band understands a turn that ends with the session waiting: when background work is still under way (a test run, a build, a subagent, a scheduled check), it shows what the session waits for (◷) and suggests only steps that fit the wait, with no milestones and usually nothing checked. What is still running comes from the engine's own list at the end of the turn; a dev server or a watcher left running on purpose is not a wait.

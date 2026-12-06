@@ -639,6 +639,9 @@ const drawSummary = async (
 
 const STEPS_TIMEOUT_MS = 90_000
 
+/** The `$.store` key that keeps the surfaces seen drawing this mod's transcript rows. */
+const DRAWS_ROWS_KEY = 'surfacesDrawingRows'
+
 /** The prompts the engine itself starts a turn with after a wait: not the person's words. */
 const WAKE_UPS: ReadonlySet<string | undefined> = new Set(['task-notification', 'scheduled-trigger'])
 
@@ -736,6 +739,15 @@ export const register: Register = (on, options) => {
    */
   let endedWith: string[] | undefined
 
+  /**
+   * The surfaces seen drawing this mod's transcript rows. The host may not
+   * say that an app draws them (the desktop app draws them unannounced), so
+   * the band hears it from the rows themselves: where a surface draws the row,
+   * the summary shows there and not again above the prompt. Kept across
+   * sessions, so a new one knows from its first turn.
+   */
+  const drawsRows = new Set<string>()
+
   on('classic.Stop', async ($, e, next) => {
     // A subagent's stop is not the session's.
     if (e.agent_id === undefined) endedWith = inFlightLines(e.background_tasks, e.session_crons)
@@ -746,6 +758,8 @@ export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     const result = await next(e)
     locale = (await $.env.get('LC_ALL').catch(() => undefined)) || (await $.env.get('LANG').catch(() => undefined))
+    const seen = await $.store.get(DRAWS_ROWS_KEY).catch(() => undefined)
+    if (Array.isArray(seen)) for (const surface of seen) if (typeof surface === 'string') drawsRows.add(surface)
     const summary = await read($, last).catch(() => null)
     if (summary !== null && summary.steps === null) {
       if (summary.answer !== undefined) {
@@ -785,12 +799,14 @@ export const register: Register = (on, options) => {
     })
 
     // Preferred: a row in the transcript right under the answer, outside the prompt box.
-    // Where no attached surface draws placed rows (the desktop app today), the band
-    // above the prompt shows the summary instead.
-    const placed = await $.ui.place({ id: turnId }).catch(() => ({ isPlaced: false }) as const)
-    if (placed.isPlaced) {
-      await update($, last, cur => (cur !== null && cur.turnId === turnId ? { ...cur, isPlaced: true } : cur))
+    // The band above the prompt shows the summary only on a surface not known to draw
+    // that row; the desktop app draws it without the host saying so (see drawsRows).
+    const placed = await $.ui.place({ id: turnId }).catch(() => ({ isPlaced: false, requestId: undefined }) as const)
+    const rowStands = placed.requestId !== undefined
+    if (placed.isPlaced || rowStands) {
+      await update($, last, cur => (cur !== null && cur.turnId === turnId ? { ...cur, isPlaced: placed.isPlaced, rowStands } : cur))
     }
+    void $.store.set(DRAWS_ROWS_KEY, [...drawsRows]).catch(() => {})
 
     void generateSteps($, turnId, request, answer, setting === 'auto', inFlight)
 
@@ -802,6 +818,8 @@ export const register: Register = (on, options) => {
       return next(e)
     }
 
+    // This surface draws the rows: the band leaves the summary to them here.
+    drawsRows.add(e.surface)
     const ui = $.ui.resolve(e)
     const rowId = e.props.id
     const summary = await read($, last)
@@ -828,6 +846,7 @@ export const register: Register = (on, options) => {
       e.props.isWorking ||
       summary === null ||
       summary.isPlaced ||
+      (summary.rowStands === true && drawsRows.has(e.surface)) ||
       (await read($, isHidden))
     ) {
       return next(e)

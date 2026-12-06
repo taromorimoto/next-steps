@@ -59,7 +59,7 @@ The suggested steps always follow the language of your request.
 
 ## Where it shows
 
-- **Claude Code terminal and desktop app:** in the band right above the prompt box. Where a surface draws transcript rows, it goes under the answer instead.
+- **Claude Code terminal and desktop app:** in the conversation, right under the answer. Where a surface does not draw such rows, it shows in the band right above the prompt box instead.
 - Click a step's checkbox or its text to pick it; the row lights up under the pointer. On the terminal, press 1–5.
 - Interrupted turns and subagent work show nothing.
 
