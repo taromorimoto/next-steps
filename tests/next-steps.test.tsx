@@ -71,13 +71,17 @@ test('a finished turn shows its duration and selectable next steps; the picked o
   expect(await ui.find({ type: 'Text', text: /^[0-9]/ })).toBeUndefined()
   expect(await stepRow(ui, 0)).toBe('☐ Lisää uloskirjautuminen')
 
-  await ui.press({ key: 'step-0' })
+  // Picked last row first: the numbers follow the order of picking, not the rows.
   await ui.press({ key: 'step-2' })
+  await ui.press({ key: 'step-0' })
   expect(await stepRow(ui, 2)).toBe('☑ Aja testit CI:ssä')
+  expect((await ui.find({ type: 'Button', key: 'step-2' }))?.props.label).toBe('1')
+  expect((await ui.find({ type: 'Button', key: 'step-0' }))?.props.label).toBe('2')
+  expect((await ui.find({ type: 'Button', key: 'step-1' }))?.props.label).toBe('+')
   expect((await ui.find({ type: 'Button', key: 'send' }))?.props.label).toBe('Send selected (2)')
 
   await ui.press({ key: 'send' })
-  expect(submitted.at(-1)).toBe('Do these next:\n1. Lisää uloskirjautuminen\n3. Aja testit CI:ssä')
+  expect(submitted.at(-1)).toBe('Do these next:\n1. Aja testit CI:ssä\n2. Lisää uloskirjautuminen')
   expect(await ui.find({ type: 'Button', key: 'send' })).toBeUndefined()
   expect((await ui.find({ type: 'Text' }))?.text).toBe('✓ Done · took 3m 12s')
   await ui.unmount()
@@ -217,7 +221,7 @@ test('while the steps load, the band shows the loading line alone', { options: {
   await band.unmount()
 })
 
-test('a reload during generation picks the generation up again, recommended steps checked', { options: { language: 'en' } }, async ($, on) => {
+test('a reload during generation picks the generation up again, recommended steps starred', { options: { language: 'en' } }, async ($, on) => {
   const clock = mock.clock(on)
   // What the module before the reload stored: a summary still loading.
   const store = new Map<string, { value: unknown; version: number }>([
@@ -249,14 +253,14 @@ test('a reload during generation picks the generation up again, recommended step
   await clock.settle()
 
   const band = await $.ui.mount({ plugin: 'next-steps', component: 'AbovePrompt', surface: 'desktop', props: BAND_PROPS })
-  // The recommended step comes back checked and starred after the reload too.
-  expect(await stepRow(band, 0)).toBe('☑ Testaa palkki ★')
+  // The recommended step comes back starred after the reload too, and nothing is checked.
+  expect(await stepRow(band, 0)).toBe('☐ Testaa palkki ★')
   expect(await stepRow(band, 1)).toBe('☐ Siisti koodi')
-  expect((await band.find({ type: 'Button', key: 'send' }))?.props.label).toBe('Send selected (1)')
+  expect((await band.find({ type: 'Button', key: 'send' }))?.props.label).toBe('Send selected')
   await band.unmount()
 })
 
-test('the steps the model recommends start checked', { options: { language: 'en' } }, async ($, on) => {
+test('the steps the model recommends are starred, and nothing starts checked', { options: { language: 'en' } }, async ($, on) => {
   const clock = mock.clock(on)
   on('turn.complete', () => ({ text: '' }))
   on('ui.place', () => ({ value: { isPlaced: false, reason: 'no attached surface draws placed rows yet' } }))
@@ -272,10 +276,10 @@ test('the steps the model recommends start checked', { options: { language: 'en'
   await clock.settle()
 
   const band = await $.ui.mount({ plugin: 'next-steps', component: 'AbovePrompt', surface: 'desktop', props: BAND_PROPS })
-  expect(await stepRow(band, 0)).toBe('☑ Aja testit ★')
+  expect(await stepRow(band, 0)).toBe('☐ Aja testit ★')
   expect(await stepRow(band, 1)).toBe('☐ Päivitä README')
-  expect(await stepRow(band, 2)).toBe('☑ Julkaise ★')
-  expect((await band.find({ type: 'Button', key: 'send' }))?.props.label).toBe('Send selected (2)')
+  expect(await stepRow(band, 2)).toBe('☐ Julkaise ★')
+  expect((await band.find({ type: 'Button', key: 'send' }))?.props.label).toBe('Send selected')
   await band.unmount()
 })
 
@@ -297,8 +301,11 @@ test('language "fi" draws the band in Finnish', { options: { language: 'fi' } },
 
   const band = await $.ui.mount({ plugin: 'next-steps', component: 'AbovePrompt', surface: 'desktop', props: BAND_PROPS })
   expect(await band.find({ type: 'Text', text: /^[0-9]/ })).toBeUndefined()
-  expect((await band.find({ type: 'Button', key: 'send' }))?.props.label).toBe('Lähetä valitut (2)')
+  expect((await band.find({ type: 'Button', key: 'send' }))?.props.label).toBe('Lähetä valitut')
   expect((await band.find({ type: 'Button', key: 'dismiss' }))?.props.label).toBe('Sulje')
+  await band.press({ key: 'step-0' })
+  await band.press({ key: 'step-1' })
+  expect((await band.find({ type: 'Button', key: 'send' }))?.props.label).toBe('Lähetä valitut (2)')
   await band.press({ key: 'send' })
   expect(submitted.at(-1)).toBe('Tee seuraavaksi nämä:\n1. Aja testit\n2. Julkaise')
   await band.unmount()
@@ -336,6 +343,8 @@ test('language "auto" follows Finnish steps even after an English-looking reques
   const submitted: string[] = []
   const band = await autoTurn($, on, 'Do these next: 1. Fix the band', '[{"step": "Tarkista rivinvaihdot", "recommended": true}, {"step": "Julkaise versio", "recommended": true}]', submitted)
   expect((await band.find({ type: 'Button', key: 'dismiss' }))?.props.label).toBe('Sulje')
+  await band.press({ key: 'step-0' })
+  await band.press({ key: 'step-1' })
   await band.press({ key: 'send' })
   expect(submitted.at(-1)).toBe('Tee seuraavaksi nämä:\n1. Tarkista rivinvaihdot\n2. Julkaise versio')
   await band.unmount()
@@ -369,7 +378,7 @@ test('the band leads with the session goal from a fork of the conversation', { o
 
   const band = await $.ui.mount({ plugin: 'next-steps', component: 'AbovePrompt', surface: 'desktop', props: BAND_PROPS })
   expect((await band.find({ type: 'Text', text: /Ship a next-steps mod/ }))?.text).toBe('◎ Ship a next-steps mod for Claude Code')
-  expect(await stepRow(band, 0)).toBe('☑ Release 0.5.0 ★')
+  expect(await stepRow(band, 0)).toBe('☐ Release 0.5.0 ★')
   await band.unmount()
 
   // The next turn asks with the goal found so far, so it stays stable.
@@ -393,7 +402,7 @@ test('with nothing to fork, the last request and answer give the goal and steps'
 
   const band = await $.ui.mount({ plugin: 'next-steps', component: 'AbovePrompt', surface: 'desktop', props: BAND_PROPS })
   expect((await band.find({ type: 'Text', text: /Kauppalista/ }))?.text).toBe('◎ Kauppalista-sovellus valmiiksi')
-  expect(await stepRow(band, 0)).toBe('☑ Lisää jakaminen ★')
+  expect(await stepRow(band, 0)).toBe('☐ Lisää jakaminen ★')
   await band.unmount()
 })
 
@@ -430,7 +439,7 @@ test('the step rows draw on every surface, with hotkeys on the terminal alone', 
 
   for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
     const band = await $.ui.mount({ plugin: 'next-steps', component: 'AbovePrompt', surface, props: BAND_PROPS })
-    expect(await stepRow(band, 0)).toBe('☑ One ★')
+    expect(await stepRow(band, 0)).toBe('☐ One ★')
     expect((await band.find({ type: 'Button', key: 'step-0' }))?.props.hotkey).toBe(surface === 'terminal' ? '1' : undefined)
     await band.unmount()
   }
@@ -540,7 +549,7 @@ test('when Claude ends on a question, the band shows it with the replies Claude 
   const band = await $.ui.mount({ plugin: 'next-steps', component: 'AbovePrompt', surface: 'desktop', props: BAND_PROPS })
   expect((await band.find({ type: 'Text', text: /Kumpi ulkoasu/ }))?.text).toBe('? Kumpi ulkoasu otetaan käyttöön?')
   // Claude's own pick wears the Claude icon and starts checked.
-  expect(await stepRow(band, 0)).toBe('☑ Ota käyttöön paneeli ✻')
+  expect(await stepRow(band, 0)).toBe('☐ Ota käyttöön paneeli ✻')
   const svgs: any[] = []
   const walk = (node: any) => {
     if (node === null || typeof node !== 'object') return
@@ -553,6 +562,7 @@ test('when Claude ends on a question, the band shows it with the replies Claude 
   expect(mark?.props.source).toContain('#D97757')
   expect(await stepRow(band, 1)).toBe('☐ Ota käyttöön palkki')
   // One reply goes out under its number, with no "do these next" line around it.
+  await band.press({ key: 'step-0' })
   await band.press({ key: 'send' })
   expect(submitted.at(-1)).toBe('1. Ota käyttöön paneeli')
   await band.unmount()
@@ -586,8 +596,8 @@ test('the terminal marks Claude\'s own pick with ✻ and the band\'s with ★', 
   await finishTurn($)
   await clock.settle()
   const band = await $.ui.mount({ plugin: 'next-steps', component: 'AbovePrompt', surface: 'terminal', props: BAND_PROPS })
-  expect(await stepRow(band, 0)).toBe('☑ Fix it here ✻')
-  expect(await stepRow(band, 1)).toBe('☑ Add a test ★')
+  expect(await stepRow(band, 0)).toBe('☐ Fix it here ✻')
+  expect(await stepRow(band, 1)).toBe('☐ Add a test ★')
   expect(await stepRow(band, 2)).toBe('☐ Later')
   await band.unmount()
 })
@@ -619,21 +629,19 @@ test('without a question, the last steps can be milestones toward the goal, mark
   expect(forkPrompts[0]).toContain('"detail": "one sentence"')
 
   const band = await $.ui.mount({ plugin: 'next-steps', component: 'AbovePrompt', surface: 'desktop', props: BAND_PROPS })
-  expect(await stepRow(band, 0)).toBe('☑ Add a logout test ★')
+  expect(await stepRow(band, 0)).toBe('☐ Add a logout test ★')
   expect(await stepRow(band, 1)).toBe('☐ ◎ Take the login flow to done: tests, docs and a release')
-  // The checkboxes are numbered, the text field's next in line.
-  expect((await band.find({ type: 'Button', key: 'step-0' }))?.props.label).toBe('1')
-  expect((await band.find({ type: 'Button', key: 'step-1' }))?.props.label).toBe('2')
-  expect((await band.find({ type: 'Button', key: 'note-pick' }))?.props.label).toBe('3')
-  // The mark is drawn, not sent.
-  await band.press({ key: 'step-0' })
+  // Unpicked checkboxes carry no number; the mark is drawn, not sent.
+  expect((await band.find({ type: 'Button', key: 'step-0' }))?.props.label).toBe('+')
+  expect((await band.find({ type: 'Button', key: 'note-pick' }))?.props.label).toBe('+')
   await band.press({ key: 'step-1' })
+  expect((await band.find({ type: 'Button', key: 'step-1' }))?.props.label).toBe('1')
   await band.press({ key: 'send' })
-  expect(submitted.at(-1)).toBe('2. Take the login flow to done: tests, docs and a release')
+  expect(submitted.at(-1)).toBe('1. Take the login flow to done: tests, docs and a release')
   await band.unmount()
 })
 
-test('Claude\'s mark alone checks nothing: what the model recommends as the next request starts checked', { options: { language: 'en' } }, async ($, on) => {
+test('Claude\'s mark and the star check nothing: the star marks what the model would send next', { options: { language: 'en' } }, async ($, on) => {
   const clock = mock.clock(on)
   const forkPrompts: string[] = []
   on('turn.complete', () => ({ text: '' }))
@@ -655,12 +663,12 @@ test('Claude\'s mark alone checks nothing: what the model recommends as the next
   const band = await $.ui.mount({ plugin: 'next-steps', component: 'AbovePrompt', surface: 'desktop', props: BAND_PROPS })
   expect(await stepRow(band, 0)).toBe('☐ Refactor the band ✻')
   expect(await stepRow(band, 1)).toBe('☐ Add a test')
-  expect(await stepRow(band, 2)).toBe('☑ Release 1.0 ★')
-  expect((await band.find({ type: 'Button', key: 'send' }))?.props.label).toBe('Send selected (1)')
+  expect(await stepRow(band, 2)).toBe('☐ Release 1.0 ★')
+  expect((await band.find({ type: 'Button', key: 'send' }))?.props.label).toBe('Send selected')
   await band.unmount()
 })
 
-test('a question with several replies Claude listed checks and marks only one', { options: { language: 'fi' } }, async ($, on) => {
+test('a question with several replies Claude listed marks only one, and checks none', { options: { language: 'fi' } }, async ($, on) => {
   const clock = mock.clock(on)
   on('turn.complete', () => ({ text: '' }))
   on('ui.place', () => ({ value: { isPlaced: false, reason: 'no attached surface draws placed rows yet' } }))
@@ -674,10 +682,10 @@ test('a question with several replies Claude listed checks and marks only one', 
   await finishTurn($)
   await clock.settle()
   const band = await $.ui.mount({ plugin: 'next-steps', component: 'AbovePrompt', surface: 'desktop', props: BAND_PROPS })
-  expect(await stepRow(band, 0)).toBe('☑ Julkaise korjaukset ✻')
+  expect(await stepRow(band, 0)).toBe('☐ Julkaise korjaukset ✻')
   expect(await stepRow(band, 1)).toBe('☐ Ei vielä, odota')
   expect(await stepRow(band, 2)).toBe('☐ Julkaise vain web')
-  expect((await band.find({ type: 'Button', key: 'send' }))?.props.label).toBe('Lähetä valitut (1)')
+  expect((await band.find({ type: 'Button', key: 'send' }))?.props.label).toBe('Lähetä valitut')
   await band.unmount()
 })
 
@@ -701,8 +709,9 @@ test('the band\'s own field adds the person\'s words to the picked steps, or sen
   expect(field?.props.placeholder).toBe('Lisää omin sanoin…')
   // No value of its own: a redraw never writes over what is being typed.
   expect(field?.props.value).toBeUndefined()
-  // Typing checks the field's own checkbox; Send then adds the words after the picked step.
+  // Typing checks the field's own checkbox; Send then adds the words in the order picked.
   expect((await band.find({ type: 'Button', key: 'note-pick' }))?.props.variant).toBe('secondary')
+  await band.press({ key: 'step-0' })
   await band.input({ key: String(field!.key), text: 'Käytä', kind: 'change' })
   await band.input({ key: String(field!.key), text: 'Käytä stagingia ensin', kind: 'change' })
   expect((await band.find({ type: 'Button', key: 'note-pick' }))?.props.variant).toBe('primary')
@@ -710,9 +719,11 @@ test('the band\'s own field adds the person\'s words to the picked steps, or sen
   // Unchecked, the words stay in the field but are not sent.
   await band.press({ key: 'note-pick' })
   expect((await band.find({ type: 'Button', key: 'send' }))?.props.label).toBe('Lähetä valitut (1)')
+  // Picked again, the words go last: after the step picked before them.
   await band.press({ key: 'note-pick' })
+  expect((await band.find({ type: 'Button', key: 'note-pick' }))?.props.label).toBe('2')
   await band.press({ key: 'send' })
-  expect(submitted.at(-1)).toBe('Tee seuraavaksi nämä:\n1. Aja testit\n3. Käytä stagingia ensin')
+  expect(submitted.at(-1)).toBe('Tee seuraavaksi nämä:\n1. Aja testit\n2. Käytä stagingia ensin')
   await band.unmount()
 
   // Next turn: nothing picked, Enter in the field sends the words alone, and the field starts empty.
@@ -723,7 +734,6 @@ test('the band\'s own field adds the person\'s words to the picked steps, or sen
   const next = await band.find({ type: 'Input' })
   expect(next?.key).not.toBe(field?.key)
   expect((await band.find({ type: 'Button', key: 'note-pick' }))?.props.variant).toBe('secondary')
-  await band.press({ key: 'step-0' })
   await band.input({ key: String(next!.key), text: 'Tee jotain muuta' })
   expect(submitted.at(-1)).toBe('Tee jotain muuta')
   await band.unmount()
@@ -734,11 +744,13 @@ test('the band\'s own field adds the person\'s words to the picked steps, or sen
   await clock.settle()
   band = await $.ui.mount({ plugin: 'next-steps', component: 'AbovePrompt', surface: 'desktop', props: BAND_PROPS })
   const third = await band.find({ type: 'Input' })
+  // Words typed first and a step picked after them: the words come first.
   await band.input({ key: String(third!.key), text: 'T', kind: 'change' })
   await band.input({ key: String(third!.key), text: 'Te', kind: 'change' })
   await band.input({ key: String(third!.key), text: 'Testi testi', kind: 'change' })
+  await band.press({ key: 'step-0' })
   await band.press({ key: 'send' })
-  expect(submitted.at(-1)).toBe('Tee seuraavaksi nämä:\n1. Aja testit\n3. Testi testi')
+  expect(submitted.at(-1)).toBe('Tee seuraavaksi nämä:\n1. Testi testi\n2. Aja testit')
   await band.unmount()
 })
 
@@ -788,7 +800,7 @@ test('a turn that ends with background work in flight tells the model, and the b
   expect(forkPrompts[1]).not.toContain('npm test')
   const after = await $.ui.mount({ plugin: 'next-steps', component: 'AbovePrompt', surface: 'desktop', props: BAND_PROPS })
   expect(await after.find({ type: 'Text', text: /^◷/ })).toBeUndefined()
-  expect(await stepRow(after, 0)).toBe('☑ Julkaise versio ★')
+  expect(await stepRow(after, 0)).toBe('☐ Julkaise versio ★')
   await after.unmount()
 
   // A subagent's Stop is not the session's, and a turn with no Stop heard claims nothing.
@@ -862,7 +874,7 @@ test('where a surface draws the transcript row, the summary shows there and not 
 
   // The desktop draws the row: the summary is there, and the band leaves it alone.
   const placedRow = await $.ui.mount({ ...row('a'), surface: 'desktop' })
-  expect(await stepRow(placedRow, 0)).toBe('☑ Aja testit ★')
+  expect(await stepRow(placedRow, 0)).toBe('☐ Aja testit ★')
   const band = await $.ui.mount({ plugin: 'next-steps', component: 'AbovePrompt', surface: 'desktop', props: BAND_PROPS })
   expect(await band.find({ type: 'Button', key: 'send' })).toBeUndefined()
   await band.unmount()
@@ -926,7 +938,7 @@ test('the right-click menu offers next steps about the part clicked, and the ban
   expect(forkPrompts[1]).toContain('next steps about the part the user pointed at')
   const band = await $.ui.mount({ plugin: 'next-steps', component: 'AbovePrompt', surface: 'desktop', props: BAND_PROPS })
   expect((await band.find({ type: 'Text', text: /^↳/ }))?.text).toBe('↳ Kohdasta: “Istunto ei vanhene koskaan.”')
-  expect(await stepRow(band, 0)).toBe('☑ Lisää aikakatkaisu ★ Istunto päättyy 30 min jälkeen.')
+  expect(await stepRow(band, 0)).toBe('☐ Lisää aikakatkaisu ★ Istunto päättyy 30 min jälkeen.')
   await band.unmount()
 })
 

@@ -39,11 +39,10 @@ declare module 'claude-code' {
     'next-steps': {
       /** The latest finished turn: its row is the interactive one. */
       last: Summary | null
+      /** The picks in the order made: steps by index, the text field as -1. */
       selected: readonly number[]
       /** True once the latest row's steps were sent, closed, or a new prompt went in. */
       isHidden: boolean
-      /** Whether the text field's words go out with Send; checked by typing, unchecked by hand. */
-      isNotePicked: boolean
       /** Duration of every turn that placed a row, by turn id, so older rows keep theirs. */
       durations: Readonly<Record<string, number>>
       /** The session's goal as last found; kept from turn to turn so it stays stable. */

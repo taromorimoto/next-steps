@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0 – unreleased
+
+- Picks are numbered in the order you make them: the first step you check shows 1, the next 2, and the sent message lists them in that order. An unpicked checkbox shows +. Your own words in the text field are numbered where you picked them too.
+- Nothing starts checked any more. The star (★) still marks what Opus would send next, and Claude's icon what Claude recommended.
+
 ## 1.1.0 – 2026-12-06
 
 - In the desktop app, the right-click menu has a row **Suggest next steps from here**. On a selection, a code block, a link or a message, it finds next steps about that part of the conversation and shows them as usual, under a dim line saying which part (↳). Without anything the menu can name under the pointer, there is no row.

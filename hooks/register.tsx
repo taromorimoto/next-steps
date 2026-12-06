@@ -13,10 +13,14 @@ const lastRequest = atom({ plugin: 'next-steps', key: 'lastRequest' } as const, 
  * The text field's words, kept here and not in state: a state write on every
  * keystroke redrew the band and wrote the text back into the field, losing
  * letters typed meanwhile and moving the cursor. The band redraws only when the
- * field turns empty or not (`isNotePicked`).
+ * field turns empty or not, which picks or unpicks it.
  */
 let noteText = ''
-const isNotePicked = atom({ plugin: 'next-steps', key: 'isNotePicked' } as const, false)
+/** The text field's place among the picks in `selected`, beside the steps' indexes. */
+const NOTE = -1
+
+/** An unpicked checkbox's label: no number until it is picked. */
+const UNPICKED = '+'
 
 const MAX_ROWS = 200
 const MAX_STEPS = 5
@@ -276,7 +280,7 @@ If the work cannot go on until something finishes (a build, a test run, a deploy
 
 When the session waits on work it is woken by itself for, as the engine listed above, the assistant is not done: set "steps" to [] and suggest nothing yet; the steps come once it has carried on and finished. When it waits on something it is not woken for (such as a CI run elsewhere), suggest 1 to ${MAX_STEPS} steps that make sense meanwhile: work that neither needs its result nor disturbs it, or checking on it. Never suggest starting what is already running.`
 
-const ASK = `"recommended" decides which steps start checked: together they are what the user would most likely send next, as one request. Weigh which combination makes the best next request, not which steps are good in general. Often that is a single step; mark more only when they clearly belong in the same next request, and none when no step stands out (for example when the user has to decide something first). The order of the steps does not matter: never mark a step because it comes first. For a question, mark the one reply you think the user should send.
+const ASK = `"recommended" puts a star on the steps that together are what the user would most likely send next, as one request. Weigh which combination makes the best next request, not which steps are good in general. Often that is a single step; mark more only when they clearly belong in the same next request, and none when no step stands out (for example when the user has to decide something first). The order of the steps does not matter: never mark a step because it comes first. For a question, mark the one reply you think the user should send.
 
 Set "claude": true on a step only when the assistant itself, in the conversation, recommended that very step: said it recommends or prefers it, or offered to do it next. Merely listing an option is not recommending it. For a question, set it on one reply at most: the one the assistant said it recommends (or its primary answer button), never on several replies. Leave it out for steps only you thought of. "claude" only shows the assistant's mark and checks nothing: if you agree with the assistant's pick, mark it "recommended" too.
 
@@ -432,37 +436,42 @@ const drawSummary = async (
   const milestones = summary.milestones ?? []
   const details = summary.details ?? []
 
-  const toggle = (i: number) =>
-    update($, selected, cur => (cur.includes(i) ? cur.filter(x => x !== i) : [...cur, i].sort((a, b) => a - b)))
+  // Picks keep the order they were made in: a pick goes last, an unpick closes the gap.
+  const toggle = (i: number) => update($, selected, cur => (cur.includes(i) ? cur.filter(x => x !== i) : [...cur, i]))
 
   const typed = noteText
-  const isTypedPicked = (await read($, isNotePicked)) && typed.trim().length > 0
-  const pickedCount = picked.length + (isTypedPicked ? 1 : 0)
+  // The field counts as picked only with words in it.
+  const counted = picked.filter(i => i !== NOTE || typed.trim().length > 0)
+  const isTypedPicked = counted.includes(NOTE)
+  const pickedCount = counted.length
+  /** A pick's number: its place in the order the picks were made, 1 first. */
+  const orderOf = (i: number) => counted.indexOf(i) + 1
 
   /** `written`: the field's text as Enter sent it, newer than this drawing's. */
   const send = async (written?: string) => {
-    // Each picked step keeps the number the band shows it under, so "3." in the
-    // message is the row the person checked.
-    const chosen = picked.flatMap(i => {
+    // Read the picks and the field now, not as this drawing saw them: typing redraws
+    // the band only when the field turns empty or not, so `typed` can be the first letter.
+    const order = await read($, selected)
+    const own = (written ?? noteText).trim()
+    const isOwnPicked = own.length > 0 && (written !== undefined || order.includes(NOTE))
+    // Enter in the field sends its words even unpicked: last, if not picked before.
+    const sequence = written !== undefined && own.length > 0 && !order.includes(NOTE) ? [...order, NOTE] : order
+    const items = sequence.flatMap(i => {
+      if (i === NOTE) return isOwnPicked ? [own] : []
       const step = steps?.[i]
       const detail = details[i]
       // The short title with its detail, so Claude reads what was meant.
-      return step === undefined ? [] : [{ n: i + 1, text: detail ? `${step} – ${detail}` : step }]
+      return step === undefined ? [] : [detail ? `${step} – ${detail}` : step]
     })
-    // Read the field now, not as this drawing saw it: typing redraws the band
-    // only when the field turns empty or not, so `typed` can be the first letter.
-    const isNowPicked = await read($, isNotePicked)
-    const own = written !== undefined ? written.trim() : isNowPicked ? noteText.trim() : ''
-    if (chosen.length === 0 && own.length === 0) return
-    // The person's own words go last, under the field's own number; alone they
-    // go out as typed.
-    const items = own.length > 0 && chosen.length > 0 ? [...chosen, { n: (steps?.length ?? 0) + 1, text: own }] : chosen
-    const numbered = items.map(({ n, text }) => `${n}. ${text}`).join('\n')
+    if (items.length === 0) return
+    // Numbered in the order picked, as the band shows them; the person's own words
+    // alone go out as typed.
+    const numbered = items.map((text, k) => `${k + 1}. ${text}`).join('\n')
     const text =
-      items.length === 0 ? own : items.length === 1 ? numbered : `${t.doTheseNext}\n${numbered}`
+      items.length === 1 && isOwnPicked ? own : items.length === 1 ? numbered : `${t.doTheseNext}\n${numbered}`
     await update($, isHidden, () => true)
     noteText = ''
-    await update($, isNotePicked, () => false)
+    await update($, selected, () => [])
     await $.prompt.submit({ text, asUser: true })
   }
 
@@ -593,8 +602,9 @@ const drawSummary = async (
               >
                 <Button
                   key={`step-${i}`}
-                  // Numbered, a filled button a picked one; the terminal shows its number as the hotkey.
-                  label={withHotkeys ? '✓' : String(i + 1)}
+                  // A picked one is filled and numbered in the order picked; the terminal
+                  // keeps ✓, its row's number shown as the hotkey.
+                  label={withHotkeys ? '✓' : isPicked ? String(orderOf(i)) : UNPICKED}
                   variant={isPicked ? 'primary' : 'secondary'}
                   dimColor={!isPicked}
                   hover={hasPointer && !isPicked ? { dimColor: false } : undefined}
@@ -662,10 +672,10 @@ const drawSummary = async (
         >
           <Button
             key="note-pick"
-            label={withHotkeys ? '✓' : String(stepList.length + 1)}
+            label={withHotkeys ? '✓' : isTypedPicked ? String(orderOf(NOTE)) : UNPICKED}
             variant={isTypedPicked ? 'primary' : 'secondary'}
             dimColor={!isTypedPicked}
-            onPress={() => update($, isNotePicked, cur => !cur)}
+            onPress={() => toggle(NOTE)}
           />
           {/* The field takes the rest of the row. */}
           <Box flexGrow={1} flexShrink={1} flexDirection="column" alignItems="stretch">
@@ -682,7 +692,9 @@ const drawSummary = async (
                 noteText = value
                 const isEmpty = value.trim().length === 0
                 // Typing into an empty field checks it; emptying it unchecks it.
-                if (wasEmpty !== isEmpty) void update($, isNotePicked, () => !isEmpty)
+                if (wasEmpty !== isEmpty) {
+                  void update($, selected, cur => (isEmpty ? cur.filter(x => x !== NOTE) : cur.includes(NOTE) ? cur : [...cur, NOTE]))
+                }
               }}
               onSubmit={value => void send(value)}
             />
@@ -786,10 +798,7 @@ const generateSteps = async (
         }
       : cur,
   )
-  // What the model judged the best next request starts checked, unless the person already
-  // picked some; Claude's mark alone checks nothing.
-  const preselected = [...parsed.recommended].sort((a, b) => a - b)
-  await update($, selected, cur => (cur.length > 0 ? cur : preselected))
+  // Nothing starts checked: the star marks what the model would send, and the person picks.
 }
 
 export const register: Register = (on, options) => {
@@ -868,7 +877,6 @@ export const register: Register = (on, options) => {
     await update($, last, () => ({ turnId, ms: e.durationMs, steps: null, isPlaced: false, request, answer, lang, inFlight }))
     await update($, selected, () => [])
     noteText = ''
-    await update($, isNotePicked, () => false)
     await update($, isHidden, () => false)
     await update($, durations, cur => {
       const entries = Object.entries(cur).slice(-(MAX_ROWS - 1))
@@ -981,8 +989,7 @@ export const register: Register = (on, options) => {
       }))
       await update($, selected, () => [])
       noteText = ''
-      await update($, isNotePicked, () => false)
-      await update($, isHidden, () => false)
+        await update($, isHidden, () => false)
       void generateSteps($, turnId, cur?.request ?? '', cur?.answer ?? '', setting === 'auto', undefined, part)
     }
     return (

@@ -3,7 +3,7 @@
 A Claude Code mod that shows, every time Claude finishes a task:
 
 - **the goal of the session**, as Opus reads it from the whole conversation, kept stable from task to task, and
-- **3–5 suggested next steps** that move toward that goal, each a short title on one line with a smaller sentence under it saying what it means. Opus checks the steps it judges the best next request, often just one, and marks them with a star (★); a step Claude itself proposed or recommended in the conversation ends in the Claude icon (✻ in the terminal), checked only when Opus agrees. The last one or two are often **milestones** (◎): a bigger piece of the goal that Claude can drive on its own, choosing the smaller steps itself. Pick any combination and press **Send selected** to send them as your next prompt, each under the number it has in the band, its title and its detail together. A text field under the steps, with its own checkbox, takes your own words: typing checks it, and they are sent after the picked steps under the field's number, or alone as typed if none is picked (Enter sends too).
+- **3–5 suggested next steps** that move toward that goal, each a short title on one line with a smaller sentence under it saying what it means. Opus marks the steps it judges the best next request with a star (★), often just one; a step Claude itself proposed or recommended in the conversation ends in the Claude icon (✻ in the terminal). Nothing is checked for you. The last one or two are often **milestones** (◎): a bigger piece of the goal that Claude can drive on its own, choosing the smaller steps itself. Pick any combination and press **Send selected** to send them as your next prompt: a picked checkbox shows its number in the order you picked, and the message lists them in that order, each title with its detail. A text field under the steps, with its own checkbox, takes your own words: typing picks it, and they are numbered where you picked them, or sent alone as typed if nothing else is picked (Enter sends too).
 
 When Claude ends a task with a question (*"Should I fix this here or in a new PR?"*), the band shows that question (**?**) and turns the options Claude offered into the choices, with Claude's own recommendation marked with the Claude icon. A single picked reply is sent under its number, with no list heading.
 
@@ -18,15 +18,15 @@ The same band, drawn as text:
 ```
 ◎ Ship a login flow with tests                 [ Send selected (2) ]  [ Close ]
 
-[1] Run the tests in CI ✻        (1 and 3 picked, drawn filled)
+[2] Run the tests in CI ✻        (picked second, drawn filled)
     Check the new login tests pass on every platform
-[2] Update the README
+[+] Update the README
     Document the login flow and its settings
-[3] Add logout ★
+[1] Add logout ★                  (picked first)
     A button in the header that ends the session
-[4] ◎ Finish the login flow
+[+] ◎ Finish the login flow
     Tests, docs and a release, with Claude choosing the smaller steps
-[5] [ Add your own words…                                                  ]
+[+] [ Add your own words…                                                  ]
 ```
 
 The suggested steps follow the language of your request.
