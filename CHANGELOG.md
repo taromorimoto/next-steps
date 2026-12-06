@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.2.0 – unreleased
+## 1.2.0 – 2026-12-06
 
 - Picks are numbered in the order you make them: the first step you check shows 1, the next 2, and the sent message lists them in that order. An unpicked checkbox shows +. Your own words in the text field are numbered where you picked them too.
 - Nothing starts checked any more. The star (★) still marks what Opus would send next, and Claude's icon what Claude recommended.
