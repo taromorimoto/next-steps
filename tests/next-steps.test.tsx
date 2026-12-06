@@ -151,7 +151,7 @@ test('where no surface draws placed rows, the band above the prompt shows the su
     plugin: 'next-steps',
     component: 'AbovePrompt',
     surface: 'desktop',
-    props: { hasSurvey: false, isWorking: false, maxRows: 20, bodyColumns: 80, scroll: { offset: 0, bodyRows: 20 }, view: {} },
+    props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 20, bodyColumns: 80, scroll: { offset: 0, bodyRows: 20 }, view: {} },
   })
   expect(await band.find({ type: 'Text', text: /^[0-9]/ })).toBeUndefined()
   expect(await stepRow(band, 0)).toBe('☐ Aja testit')
@@ -175,13 +175,13 @@ test('where the row is placed, the band stays empty', async ($, on) => {
     plugin: 'next-steps',
     component: 'AbovePrompt',
     surface: 'desktop',
-    props: { hasSurvey: false, isWorking: false, maxRows: 20, bodyColumns: 80, scroll: { offset: 0, bodyRows: 20 }, view: {} },
+    props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 20, bodyColumns: 80, scroll: { offset: 0, bodyRows: 20 }, view: {} },
   })
   expect((await band.find({ type: 'Text' }))?.text).toBe('engine')
   await band.unmount()
 })
 
-const BAND_PROPS = { hasSurvey: false, isWorking: false, maxRows: 20, bodyColumns: 80, scroll: { offset: 0, bodyRows: 20 }, view: {} }
+const BAND_PROPS = { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 20, bodyColumns: 80, scroll: { offset: 0, bodyRows: 20 }, view: {} }
 
 test('a model call that rejects leaves no stuck loading line', async ($, on) => {
   const clock = mock.clock(on)
@@ -889,4 +889,69 @@ test('waiting on something the session is not woken for, such as CI elsewhere, s
   expect((await band.find({ type: 'Text', text: /CI is still/ }))?.text).toBe('◷ CI is still running on GitHub')
   expect(await stepRow(band, 0)).toBe('☐ Check the CI run')
   await band.unmount()
+})
+
+const MENU = { plugin: 'next-steps', surface: 'desktop', component: 'ContextMenu' } as const
+
+test('the right-click menu offers next steps about the part clicked, and the band shows them', { options: { language: 'fi' } }, async ($, on) => {
+  const clock = mock.clock(on)
+  const forkPrompts: string[] = []
+  on('turn.complete', () => ({ text: '' }))
+  on('ui.place', () => ({ value: { isPlaced: false, reason: 'no attached surface draws placed rows yet' } }))
+  on('model.fork', (_, e) => {
+    forkPrompts.push(e.prompt)
+    return forkPrompts.length === 1
+      ? { value: { isAnswered: true, text: '{"goal": "Kirjautuminen valmiiksi", "question": null, "waiting": null, "steps": [{"step": "Julkaise versio"}]}', usage: USAGE } }
+      : { value: { isAnswered: true, text: '{"goal": "Kirjautuminen valmiiksi", "question": null, "waiting": null, "steps": [{"step": "Lisää aikakatkaisu", "detail": "Istunto päättyy 30 min jälkeen.", "recommended": true}]}', usage: USAGE } }
+  })
+  on('model.complete', () => ({ deny: 'the fork answered; no fallback expected' }))
+
+  await finishTurn($, { turnId: 'a' })
+  await clock.settle()
+
+  // Nothing under the pointer that the menu can name: no row.
+  const empty = await $.ui.mount({ ...MENU, props: {} })
+  expect(await empty.find({ type: 'Button' })).toBeUndefined()
+  await empty.unmount()
+
+  // A selection: the row, and pressing it asks for steps about that part.
+  const menu = await $.ui.mount({ ...MENU, props: { selection: { text: 'Istunto ei vanhene koskaan.' } } })
+  const item = await menu.find({ type: 'Button', key: 'next-steps-from-here' })
+  expect(item).toBeDefined()
+  await menu.press({ key: 'next-steps-from-here' })
+  await clock.settle()
+  await menu.unmount()
+
+  expect(forkPrompts[1]).toContain('<pointed>\nIstunto ei vanhene koskaan.\n</pointed>')
+  expect(forkPrompts[1]).toContain('next steps about the part the user pointed at')
+  const band = await $.ui.mount({ plugin: 'next-steps', component: 'AbovePrompt', surface: 'desktop', props: BAND_PROPS })
+  expect((await band.find({ type: 'Text', text: /^↳/ }))?.text).toBe('↳ Kohdasta: “Istunto ei vanhene koskaan.”')
+  expect(await stepRow(band, 0)).toBe('☑ Lisää aikakatkaisu ★ Istunto päättyy 30 min jälkeen.')
+  await band.unmount()
+})
+
+test('a right-click on a message the desktop drew asks about that message', { options: { language: 'en' } }, async ($, on) => {
+  const clock = mock.clock(on)
+  const forkPrompts: string[] = []
+  on('turn.complete', () => ({ text: '' }))
+  on('ui.place', () => ({ value: { isPlaced: false, reason: 'no attached surface draws placed rows yet' } }))
+  on('model.fork', (_, e) => {
+    forkPrompts.push(e.prompt)
+    return { value: { isAnswered: true, text: '{"goal": "Ship it", "question": null, "waiting": null, "steps": [{"step": "Add a retry"}]}', usage: USAGE } }
+  })
+
+  // The desktop draws an answer; a right-click on it names only its row.
+  const message = await $.ui.mount({ plugin: 'next-steps', component: 'AssistantMessage', surface: 'desktop', requestId: 'm1', props: { text: 'The upload fails on large files.', isFirstOfReply: true } } as never)
+  await message.unmount()
+  const menu = await $.ui.mount({ ...MENU, props: { row: { component: 'AssistantMessage', requestId: 'm1' } } })
+  expect((await menu.find({ type: 'Button', key: 'next-steps-from-here' }))?.text).toContain('Suggest next steps from here')
+  await menu.press({ key: 'next-steps-from-here' })
+  await clock.settle()
+  await menu.unmount()
+  expect(forkPrompts.at(-1)).toContain('<pointed>\nThe upload fails on large files.\n</pointed>')
+
+  // A row the mod never saw drawn: no menu row.
+  const unknown = await $.ui.mount({ ...MENU, props: { row: { component: 'AssistantMessage', requestId: 'm9' } } })
+  expect(await unknown.find({ type: 'Button' })).toBeUndefined()
+  await unknown.unmount()
 })

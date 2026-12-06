@@ -30,6 +30,8 @@ export type Summary = {
   /** The background work still in flight and the wake-ups scheduled when the turn ended, one line each, as the engine's Stop listed them; absent when it was not heard. */
   inFlight?: readonly string[]
   answer?: string
+  /** The part of the conversation the person pointed at from the right-click menu, when the steps are about it. */
+  pointed?: string
 }
 
 declare module 'claude-code' {

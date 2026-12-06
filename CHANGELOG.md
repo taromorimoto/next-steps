@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0 – unreleased
+
+- In the desktop app, the right-click menu has a row **Suggest next steps from here**. On a selection, a code block, a link or a message, it finds next steps about that part of the conversation and shows them as usual, under a dim line saying which part (↳). Without anything the menu can name under the pointer, there is no row.
+
 ## 1.0.0 – 2026-12-06
 
 The first stable release: everything from 0.9.1 to 0.18.0 below, released together.

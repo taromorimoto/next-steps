@@ -9,6 +9,8 @@ When Claude ends a task with a question (*"Should I fix this here or in a new PR
 
 When a task ends with the session **waiting on work still under way** (a test run or a build in the background, a subagent, a scheduled check), the band says so (**◷** *"The tests are still running; Claude reports back when they are done"*) and suggests nothing yet: the steps come once Claude has carried on and finished. A wait Claude is not woken for, such as a CI run elsewhere, still gets steps that fit it. It knows what is running from the engine's own list of the session's background work and scheduled wake-ups at the end of the turn; something left running on purpose, such as a dev server, is not a wait.
 
+In the desktop app you can also ask for next steps about one part of the conversation: right-click a message, a selection, a code block or a link and pick **Suggest next steps from here**. The steps then say which part they are about (↳).
+
 ![The next-steps band in the Claude desktop app, labels in Finnish](docs/band.png)
 
 The same band, drawn as text:

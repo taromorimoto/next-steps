@@ -49,6 +49,9 @@ const STRINGS = {
     doTheseNext: 'Do these next:',
     byClaude: 'Claude recommends this',
     notePlaceholder: 'Add your own words…',
+    fromHere: 'Suggest next steps from here',
+    fromHereDetail: 'Next steps about this part of the conversation',
+    about: 'About',
   },
   fi: {
     done: 'Valmis',
@@ -59,6 +62,9 @@ const STRINGS = {
     doTheseNext: 'Tee seuraavaksi nämä:',
     byClaude: 'Clauden suositus',
     notePlaceholder: 'Lisää omin sanoin…',
+    fromHere: 'Ehdota seuraavia askeleita tästä',
+    fromHereDetail: 'Seuraavat askeleet tästä keskustelun kohdasta',
+    about: 'Kohdasta',
   },
 } as const
 
@@ -292,6 +298,47 @@ Write the goal, the question, what the session waits for and the steps in the la
 
 ${ASK}`
 
+/** The part the person pointed at, as the model reads it. */
+const pointedPart = (pointed: string) => `The user pointed at this part of the conversation and asked for next steps about it:
+
+<pointed>
+${pointed}
+</pointed>`
+
+/** Asked of a fork when the person picked "Suggest next steps from here" on a part of the conversation. */
+const pointedForkPrompt = (previousGoal: string | null, pointed: string) => `Step outside the conversation for a moment: do not continue the work, call no tools, and do not address the user.
+
+${pointedPart(pointed)}
+
+1. In one short sentence (max ~15 words), state the overall goal of this whole session: what the user is ultimately trying to achieve. ${goalLine(previousGoal)}
+2. Suggest 3 to ${MAX_STEPS} concrete next steps about the part the user pointed at, each one a short title of 2 to 5 words that fits on one line (an imperative, max ~40 characters) and a "detail": one short sentence (max ~20 words) saying what exactly it means or why. Read the part in the light of the whole conversation: what it says, what it left open, what it could lead to. Do not suggest what is already done.
+
+Set "question" and "waiting" to null.
+
+Write the goal and the steps in the language the user writes in.
+
+${ASK}`
+
+/** The fallback for a pointed part when there is no transcript to fork. */
+const pointedStepsPrompt = (request: string, answer: string, previousGoal: string | null, pointed: string) => `A coding assistant is working on a task with a user.
+
+<request>
+${request}
+</request>
+
+<final_answer>
+${answer}
+</final_answer>
+
+${pointedPart(pointed)}
+
+1. In one short sentence (max ~15 words), state the overall goal the user is working toward. ${goalLine(previousGoal)}
+2. Suggest 3 to ${MAX_STEPS} concrete next steps about the part the user pointed at, each one a short title of 2 to 5 words (max ~40 characters) and a "detail": one short sentence (max ~20 words) saying what exactly it means or why.
+
+Set "question" and "waiting" to null. Write the goal and the steps in the same language as the request.
+
+${ASK}`
+
 /** The fallback when there is no transcript to fork: the last request and answer alone. */
 const stepsPrompt = (request: string, answer: string, previousGoal: string | null, inFlight?: readonly string[]) => `A coding assistant just finished a task.
 
@@ -462,6 +509,12 @@ const drawSummary = async (
         {summary.waiting}
       </Text>
     ) : null
+  const pointedText =
+    summary.pointed !== undefined && summary.pointed.length > 0 ? (
+      <Text key="pointed" dimColor wrap="wrap">
+        ↳ {t.about}: “{oneLine(summary.pointed, 120)}”
+      </Text>
+    ) : null
   const goalText =
     sessionGoal !== null ? (
       <Text weight="semibold" wrap="wrap">
@@ -485,6 +538,8 @@ const drawSummary = async (
           {buttons}
         </Box>
       )}
+      {/* The steps are about a part the person pointed at from the menu: which. */}
+      {pointedText !== null ? <Box marginTop="sm">{pointedText}</Box> : null}
       {/* The session waits on work still under way: on what, above what can be sent meanwhile. */}
       {waitingText !== null ? <Box marginTop="sm">{waitingText}</Box> : null}
       {/* Claude ended on a question: the steps below are the replies it offered. */}
@@ -640,6 +695,11 @@ const drawSummary = async (
 
 const STEPS_TIMEOUT_MS = 90_000
 
+/** How many conversation rows' texts the menu keeps, newest last, to know what a right-click was on. */
+const MAX_ROW_TEXTS = 300
+/** The most of a pointed part the model is given. */
+const MAX_POINTED = 4000
+
 /** The `$.store` key that keeps the surfaces seen drawing this mod's transcript rows. */
 const DRAWS_ROWS_KEY = 'surfacesDrawingRows'
 
@@ -661,15 +721,18 @@ const generateSteps = async (
   answer: string,
   isAutoLang: boolean,
   inFlight?: readonly string[],
+  pointed?: string,
 ) => {
   const previousGoal = await read($, goal).catch(() => null)
   let parsed: Suggestion = NONE
   // The engine listed work the session is woken for: Claude carries on by itself.
-  const isWokenBySelf = inFlight !== undefined && inFlight.length > 0
+  const isWokenBySelf = pointed === undefined && inFlight !== undefined && inFlight.length > 0
 
   try {
     const timedOut = $.clock.sleep(STEPS_TIMEOUT_MS).then(() => null)
-    const forked = await Promise.race([$.model.fork({ prompt: forkPrompt(previousGoal, inFlight) }), timedOut])
+    const forked = await Promise.race([$.model.fork({
+      prompt: pointed !== undefined ? pointedForkPrompt(previousGoal, pointed) : forkPrompt(previousGoal, inFlight),
+    }), timedOut])
     if (forked !== null && forked.isAnswered) parsed = parseSuggestion(forked.text)
   } catch {
     // No fork: fall back below.
@@ -680,7 +743,10 @@ const generateSteps = async (
     try {
       const reply = await $.model.complete({
         model: 'opus',
-        prompt: stepsPrompt(request, answer, previousGoal, inFlight),
+        prompt:
+          pointed !== undefined
+            ? pointedStepsPrompt(request, answer, previousGoal, pointed)
+            : stepsPrompt(request, answer, previousGoal, inFlight),
         effort: 'low',
         maxTokens: 1024,
         timeoutMs: STEPS_TIMEOUT_MS,
@@ -756,6 +822,8 @@ export const register: Register = (on, options) => {
    * sessions, so a new one knows from its first turn.
    */
   const drawsRows = new Set<string>()
+  /** Ids for summaries the menu starts before any turn finished. */
+  let pointedCount = 0
 
   on('classic.Stop', async ($, e, next) => {
     // A subagent's stop is not the session's.
@@ -772,7 +840,7 @@ export const register: Register = (on, options) => {
     const summary = await read($, last).catch(() => null)
     if (summary !== null && summary.steps === null) {
       if (summary.answer !== undefined) {
-        void generateSteps($, summary.turnId, summary.request ?? '', summary.answer, setting === 'auto', summary.inFlight)
+        void generateSteps($, summary.turnId, summary.request ?? '', summary.answer, setting === 'auto', summary.inFlight, summary.pointed)
       } else {
         await update($, last, cur => (cur !== null && cur.turnId === summary.turnId ? { ...cur, steps: [] } : cur))
       }
@@ -865,5 +933,62 @@ export const register: Register = (on, options) => {
       return next(e)
     }
     return drawSummary($, $.ui.resolve(e), summary, e.surface === 'terminal', e.surface !== 'terminal', langFor(summary), e.props.bodyColumns)
+  })
+
+  /**
+   * The texts of the conversation's rows as the desktop draws them, by row id, so
+   * a right-click on a message knows what it was on. The menu itself names only
+   * the row.
+   */
+  const rowTexts = new Map<string, string>()
+  const keepRowText = (id: string, text: string) => {
+    rowTexts.delete(id)
+    rowTexts.set(id, text)
+    if (rowTexts.size > MAX_ROW_TEXTS) rowTexts.delete(rowTexts.keys().next().value as string)
+  }
+  on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
+    if (e.surface === 'desktop' && e.props.isSummary !== true) keepRowText(e.requestId, e.props.text)
+    return next(e)
+  })
+  on('ui.render', { component: 'UserMessage' }, async ($, e, next) => {
+    if (e.surface === 'desktop') keepRowText(e.requestId, e.props.text)
+    return next(e)
+  })
+
+  // A right-click on a message, a selection, a code block or a link: next steps about that part.
+  on('ui.render', { component: 'ContextMenu' }, async ($, e, next) => {
+    const link = e.props.link !== undefined ? [e.props.link.text, e.props.link.href].filter(x => x !== undefined && x.length > 0).join(' – ') : undefined
+    const rowText = e.props.row !== undefined ? rowTexts.get(e.props.row.requestId) : undefined
+    const pointed = (e.props.selection?.text ?? e.props.code?.text ?? link ?? rowText ?? '').trim()
+    if (pointed.length === 0) return next(e)
+
+    const summary = await read($, last)
+    const t = STRINGS[langFor(summary)]
+    const { Button, Text } = $.ui.resolve(e)
+    const suggest = async () => {
+      const cur = await read($, last)
+      const part = clip(pointed, MAX_POINTED)
+      // The latest turn's summary, row and all, now about the part; a session with no
+      // finished turn yet gets one of its own, shown in the band.
+      const turnId = cur?.turnId ?? `pointed-${++pointedCount}`
+      await update($, last, () => ({
+        ...(cur ?? { turnId, ms: 0, isPlaced: false, request: '', answer: '' }),
+        turnId,
+        steps: null,
+        question: null,
+        waiting: null,
+        pointed: part,
+      }))
+      await update($, selected, () => [])
+      noteText = ''
+      await update($, isNotePicked, () => false)
+      await update($, isHidden, () => false)
+      void generateSteps($, turnId, cur?.request ?? '', cur?.answer ?? '', setting === 'auto', undefined, part)
+    }
+    return (
+      <Button key="next-steps-from-here" onPress={() => suggest()}>
+        {t.fromHere} <Text dimColor>{t.fromHereDetail}</Text>
+      </Button>
+    )
   })
 }
