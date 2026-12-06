@@ -769,11 +769,15 @@ test('a turn that ends with background work in flight tells the model, and the b
   expect(forkPrompts[0]).toContain('- shell (running): Run the test suite [npm test]')
   expect(forkPrompts[0]).toContain('- scheduled wake-up (*/5 * * * *): Check the deploy')
   expect(forkPrompts[0]).toContain('"waiting": "..." or null')
+  expect(forkPrompts[0]).toContain('set "steps" to [] and suggest nothing yet')
 
   const band = await $.ui.mount({ plugin: 'next-steps', component: 'AbovePrompt', surface: 'desktop', props: BAND_PROPS })
   expect((await band.find({ type: 'Text', text: /Testiajo/ }))?.text).toBe('◷ Testiajo on vielä käynnissä taustalla')
-  // What can be sent meanwhile is offered, and nothing is checked for the person.
-  expect(await stepRow(band, 0)).toBe('☐ Kirjoita README Ei riipu testien tuloksesta.')
+  // Claude carries on by itself: nothing to send yet, so no steps, no field, no Send.
+  expect(await band.find({ type: 'Button', key: 'step-0' })).toBeUndefined()
+  expect(await band.find({ type: 'Button', key: 'send' })).toBeUndefined()
+  expect(await band.find({ type: 'Button', key: 'note-pick' })).toBeUndefined()
+  expect((await band.find({ type: 'Button', key: 'dismiss' }))?.props.label).toBe('Sulje')
   await band.unmount()
 
   // The work finished and woke the session: the next turn's Stop lists nothing.
@@ -868,4 +872,21 @@ test('where a surface draws the transcript row, the summary shows there and not 
   expect(await phone.find({ type: 'Button', key: 'send' })).toBeDefined()
   await phone.unmount()
   await placedRow.unmount()
+})
+
+test('waiting on something the session is not woken for, such as CI elsewhere, still offers steps', { options: { language: 'en' } }, async ($, on) => {
+  const clock = mock.clock(on)
+  on('turn.complete', () => ({ text: '' }))
+  on('classic.Stop', () => ({}))
+  on('ui.place', () => ({ value: { isPlaced: false, reason: 'no attached surface draws placed rows yet' } }))
+  on('model.fork', () => ({
+    value: { isAnswered: true, text: '{"goal": "Ship it", "question": null, "waiting": "CI is still running on GitHub", "steps": [{"step": "Check the CI run"}]}', usage: USAGE },
+  }))
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: [], session_crons: [] })
+  await finishTurn($)
+  await clock.settle()
+  const band = await $.ui.mount({ plugin: 'next-steps', component: 'AbovePrompt', surface: 'desktop', props: BAND_PROPS })
+  expect((await band.find({ type: 'Text', text: /CI is still/ }))?.text).toBe('◷ CI is still running on GitHub')
+  expect(await stepRow(band, 0)).toBe('☐ Check the CI run')
+  await band.unmount()
 })

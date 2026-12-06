@@ -268,7 +268,7 @@ const inFlightNote = (inFlight: readonly string[] | undefined) =>
 const waitingRule = (inFlight: readonly string[] | undefined) => `Work out how the turn ended.${inFlightNote(inFlight)}
 If the work cannot go on until something finishes (a build, a test run, a deploy, a subagent or workflow still running, a scheduled check, a CI run elsewhere), set "waiting" to one short sentence (max ~14 words) that reads on its own: what is still under way and, where that is so, that the assistant carries on by itself when it finishes (e.g. "The test run is still going; Claude reports back when it is done"). Something left running on purpose, such as a dev server or a file watcher, is not a wait. Otherwise set "waiting" to null.
 
-While the session waits, suggest 1 to ${MAX_STEPS} steps that make sense to send before the wait ends: work that neither needs its result nor disturbs it, or checking on it or stopping it where that is useful. Never suggest starting what is already running, or what the assistant will do by itself once it finishes. Where the session is woken by itself, mark a step "recommended" only when it is clearly worth sending before then: usually none.`
+When the session waits on work it is woken by itself for, as the engine listed above, the assistant is not done: set "steps" to [] and suggest nothing yet; the steps come once it has carried on and finished. When it waits on something it is not woken for (such as a CI run elsewhere), suggest 1 to ${MAX_STEPS} steps that make sense meanwhile: work that neither needs its result nor disturbs it, or checking on it. Never suggest starting what is already running.`
 
 const ASK = `"recommended" decides which steps start checked: together they are what the user would most likely send next, as one request. Weigh which combination makes the best next request, not which steps are good in general. Often that is a single step; mark more only when they clearly belong in the same next request, and none when no step stands out (for example when the user has to decide something first). The order of the steps does not matter: never mark a step because it comes first. For a question, mark the one reply you think the user should send.
 
@@ -594,7 +594,8 @@ const drawSummary = async (
       )}
       {/* The person's own words: a row like a step's, its checkbox checked by
           typing; they go out after the picked steps with Send, or on Enter. */}
-      {Input !== undefined ? (
+      {/* Waiting on Claude's own work with nothing to suggest yet: no field either. */}
+      {Input !== undefined && !(stepList.length === 0 && waitingText !== null) ? (
         <Box
           key="note-row"
           flexDirection="row"
@@ -663,6 +664,8 @@ const generateSteps = async (
 ) => {
   const previousGoal = await read($, goal).catch(() => null)
   let parsed: Suggestion = NONE
+  // The engine listed work the session is woken for: Claude carries on by itself.
+  const isWokenBySelf = inFlight !== undefined && inFlight.length > 0
 
   try {
     const timedOut = $.clock.sleep(STEPS_TIMEOUT_MS).then(() => null)
@@ -672,7 +675,8 @@ const generateSteps = async (
     // No fork: fall back below.
   }
 
-  if (parsed.steps.length === 0) {
+  // Waiting with nothing to suggest yet is an answer too: no fallback call for it.
+  if (parsed.steps.length === 0 && parsed.waiting === null) {
     try {
       const reply = await $.model.complete({
         model: 'opus',
@@ -685,6 +689,11 @@ const generateSteps = async (
     } catch {
       // A refused call shows the duration alone.
     }
+  }
+
+  // While Claude carries on by itself there is nothing to send yet: the band shows the wait alone.
+  if (isWokenBySelf && parsed.waiting !== null) {
+    parsed = { ...parsed, steps: [], details: [], recommended: [], byClaude: [], milestones: [], question: null }
   }
 
   const current = await read($, last)
@@ -705,7 +714,7 @@ const generateSteps = async (
           // On "auto" the steps decide when they can: they are written in the conversation's
           // language, while the request may be short, pasted, or the band's own English message.
           lang:
-            isAutoLang && parsed.steps.length > 0
+            isAutoLang && (parsed.steps.length > 0 || parsed.waiting !== null)
               ? (guessLang([parsed.goal ?? '', parsed.question ?? '', parsed.waiting ?? '', ...parsed.steps].join(' ')) ?? cur.lang)
               : cur.lang,
         }
@@ -852,7 +861,7 @@ export const register: Register = (on, options) => {
       return next(e)
     }
     // With no steps and no goal (the suggestion call failed) there is nothing to show.
-    if (summary.steps !== null && summary.steps.length === 0 && (summary.goal ?? (await read($, goal))) === null) {
+    if (summary.steps !== null && summary.steps.length === 0 && !summary.waiting && (summary.goal ?? (await read($, goal))) === null) {
       return next(e)
     }
     return drawSummary($, $.ui.resolve(e), summary, e.surface === 'terminal', e.surface !== 'terminal', langFor(summary), e.props.bodyColumns)

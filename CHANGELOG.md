@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.18.0 – unreleased
+
+- While Claude still works on its own (the engine lists background work the session is woken for), the band shows only the goal and what it waits for (◷), with Close: no steps, no text field, no Send. The steps come once Claude has carried on and finished. A wait the session is not woken for, such as a CI run elsewhere, still offers steps that fit it.
+
 ## 0.17.1 – unreleased
 
 - The summary no longer shows twice in the desktop app. The app now draws the turn's row in the conversation itself, without the engine knowing, so the band above the prompt also showed the same summary. Where a surface is seen drawing that row, the band leaves the summary to it; the surfaces seen are remembered across sessions. A surface not seen drawing rows still gets the band.
